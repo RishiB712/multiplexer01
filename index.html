@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate MUX & Gate Realizer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700;900&display=swap');
+
+  :root {
+    --bg: #f8fafc;
+    --surface: rgba(255, 255, 255, 0.85);
+    --border: rgba(249, 115, 22, 0.3);
+    --border-glow: rgba(249, 115, 22, 0.6);
+    --accent: #f97316;       
+    --accent-bright: #ea580c; 
+    --accent-dim: rgba(249, 115, 22, 0.15);
+    --green: #10b981;
+    --red: #ef4444;
+    --text: #0f172a;         
+    --text-dim: #64748b;
+    --mono: 'Share Tech Mono', monospace;
+    --display: 'Exo 2', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--display);
+    overflow-x: hidden;
+  }
+
+  /* ── CANVAS BACKGROUND ── */
+  #bg-canvas {
+    position: fixed; inset: 0;
+    z-index: 0;
+    pointer-events: auto;
+  }
+
+  /* ── LAYOUT (RESTRUCTURED TO PUT DIAGRAMS BELOW) ── */
+  #app {
+    position: relative; z-index: 1;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 24px 20px 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 18px;
+    pointer-events: none; 
+  }
+  #app > * { pointer-events: auto; }
+
+  /* Grid Placements */
+  #header      { grid-column: 1 / -1; }
+  #setup       { grid-column: 1 / -1; }
+  #inputs-card { grid-column: 1 / 2; }
+  #math-card   { grid-column: 2 / 3; }
+  #canon-card  { grid-column: 3 / 4; }
+  #viz-card    { grid-column: 1 / 2; }  /* MUX Diagram on the left, below inputs */
+  #gate-card   { grid-column: 2 / 4; }  /* Gate Logic spans wide across middle and right */
+  #table-card  { grid-column: 1 / -1; } /* Truth table spans full width at the very bottom */
+
+  /* ── GLASS CARD ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    padding: 22px 24px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.5);
+    transition: border-color .25s, box-shadow .25s;
+    display: flex; flex-direction: column;
+  }
+  .card:hover {
+    border-color: var(--border-glow);
+    box-shadow: 0 8px 32px rgba(249, 115, 22, 0.1), inset 0 1px 0 rgba(255,255,255,0.8);
+  }
+
+  /* ── HEADER ── */
+  #header {
+    text-align: center;
+    padding: 28px 24px 22px;
+    position: relative;
+    overflow: hidden;
+  }
+  #header::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse 70% 80% at 50% 0%, var(--accent-dim) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  #header h1 {
+    font-size: clamp(1.6rem, 4vw, 2.8rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    color: var(--accent-bright);
+    text-shadow: none;
+    line-height: 1.1;
+  }
+  #header p {
+    font-family: var(--mono);
+    font-size: .75rem;
+    color: var(--accent);
+    margin-top: 6px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  /* ── SECTION LABELS ── */
+  .sec-label {
+    font-family: var(--mono);
+    font-size: .65rem;
+    color: var(--accent-bright);
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+    display: flex; align-items: center; gap: 8px;
+    flex-shrink: 0;
+  }
+  .sec-label::before {
+    content: '';
+    display: inline-block;
+    width: 3px; height: 14px;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+
+  /* ── SETUP CARD ── */
+  #setup { display: flex; flex-direction: row; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+
+  .field-group { display: flex; flex-direction: column; gap: 6px; }
+  .field-group label { font-family: var(--mono); font-size: .68rem; color: var(--text-dim); letter-spacing: .1em; font-weight: 600;}
+  select, .btn-action {
+    background: #ffffff;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: .82rem;
+    padding: 9px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    outline: none;
+    transition: all .2s;
+  }
+  select {
+    appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23f97316'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 12px center;
+    padding-right: 32px; min-width: 140px;
+  }
+  select:focus, .btn-action:hover { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.2); }
+  .btn-action:active { transform: scale(0.97); }
+
+  /* ── INPUTS CARD ── */
+  .input-grid { display: flex; flex-direction: column; gap: 8px; max-height: 250px; overflow-y: auto; padding-right: 5px; }
+  .input-row { display: flex; align-items: center; gap: 10px; }
+  .input-label { font-family: var(--mono); font-size: .75rem; color: var(--text-dim); min-width: 32px; font-weight: 600;}
+  .bit-btn {
+    width: 44px; height: 34px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: .9rem;
+    font-weight: 700;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all .15s;
+    display: flex; align-items: center; justify-content: center;
+    user-select: none;
+  }
+  .bit-btn[data-val="1"] {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent-bright);
+    box-shadow: 0 2px 8px rgba(249, 115, 22, 0.2);
+  }
+  .bit-btn:hover { border-color: var(--accent-bright); transform: scale(1.05); }
+
+  .select-rows { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); max-height: none; overflow: visible; }
+
+  /* ── SVG VIZ CARDS (CSS SQUISH PROTECTION) ── */
+  #mux-svg-wrap, #gate-svg-wrap { 
+    flex: 1; 
+    min-height: 350px; 
+    max-height: 600px; /* Big generous viewport before scrolling */
+    overflow: auto; 
+    background: #ffffff; 
+    border: 1px solid var(--border); 
+    border-radius: 8px; 
+    padding: 20px 0;
+  }
+
+  /* Notice: No width: 100% or max-width here. JS handles absolute sizing */
+  #mux-svg, #gate-svg { 
+    display: block; 
+    margin: 0 auto; 
+  }
+
+  /* ── MATH CARD ── */
+  #math-output {
+    font-family: var(--mono); font-size: .8rem; line-height: 1.9;
+    color: var(--text); flex: 1; overflow-y: auto; max-height: 350px;
+  }
+  .eq-line { display: block; padding: 3px 0; }
+  .eq-line span.hi { color: var(--accent-bright); font-weight: 700;}
+  .eq-line span.lo { color: var(--text-dim); }
+  .eq-line span.op { color: #d97706; font-weight: 700; }
+  .result-line {
+    margin-top: 10px; padding: 10px 14px;
+    background: var(--accent-dim); border: 1px solid var(--border);
+    border-radius: 8px; font-size: 1rem;
+  }
+  .result-line .Y { color: var(--green); font-size: 1.2rem; font-weight: 700;}
+
+  /* ── CANONICAL FORMS CARD ── */
+  .canon-box {
+    background: #ffffff; border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px; margin-bottom: 10px;
+    font-family: var(--mono); font-size: .85rem; color: var(--accent-bright);
+    word-break: break-all; box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+  }
+  .canon-label { font-size: .65rem; color: var(--text-dim); margin-bottom: 4px; display: block; text-transform: uppercase; font-weight: 600;}
+
+  /* ── TRUTH TABLE CARD ── */
+  #table-wrap { flex: 1; max-height: 300px; overflow-y: auto; border-radius: 8px; border: 1px solid var(--border); background: #ffffff; }
+  #truth-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: .72rem; }
+  #truth-table th {
+    background: var(--accent-dim); color: var(--accent-bright); padding: 8px 10px;
+    text-align: center; border-bottom: 1px solid var(--border); position: sticky; top: 0; letter-spacing: .05em; z-index: 2;
+  }
+  #truth-table td {
+    padding: 6px 10px; text-align: center; border-bottom: 1px solid #f1f5f9;
+    color: var(--text-dim); transition: background .2s;
+  }
+  #truth-table tr.active-row td { background: var(--accent-dim); color: var(--accent-bright); font-weight: 700; }
+  #truth-table tr.active-row td:last-child { color: var(--green); }
+  #truth-table tr:hover td { background: #fff7ed; }
+
+  /* ── OUTPUT DISPLAY ── */
+  #output-badge {
+    display: flex; align-items: center; gap: 14px; padding: 14px 20px;
+    background: #ffffff; border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(249, 115, 22, 0.05);
+  }
+  .out-label { font-family: var(--mono); font-size: .7rem; color: var(--text-dim); letter-spacing: .15em; font-weight: 600;}
+  #output-val { font-family: var(--mono); font-size: 2.2rem; font-weight: 700; transition: color .2s, text-shadow .2s; }
+  #output-val.hi { color: var(--green); text-shadow: 0 0 12px rgba(16, 185, 129, 0.4); }
+  #output-val.lo { color: var(--red); text-shadow: 0 0 12px rgba(239, 68, 68, 0.4); }
+
+  /* ── FOOTER ── */
+  #footer {
+    grid-column: 1 / -1; text-align: center; padding: 20px; font-family: var(--mono);
+    font-size: .65rem; color: var(--text-dim); letter-spacing: .06em;
+    border-top: 1px solid var(--border); margin-top: 6px; margin-bottom: 20px;
+  }
+  #footer a { color: var(--accent); text-decoration: none; }
+  #footer a:hover { color: var(--accent-bright); }
+
+  /* ── SCROLLBARS ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: rgba(0,0,0,0.05); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb { background: rgba(249, 115, 22, 0.4); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 1150px) {
+    #app { grid-template-columns: 1fr 1fr; }
+    #inputs-card { grid-column: 1 / 2; }
+    #math-card { grid-column: 2 / 3; }
+    #canon-card { grid-column: 1 / -1; }
+    #viz-card { grid-column: 1 / -1; }
+    #gate-card { grid-column: 1 / -1; }
+  }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; }
+    .card { grid-column: 1 / -1 !important; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<div id="app">
+
+  <div class="card" id="header">
+    <h1>Universal MUX &amp; Gate Realizer</h1>
+    <p>⬡ Advanced Digital Logic &amp; Hardware Visualizer ⬡</p>
+  </div>
+
+  <div class="card" id="setup">
+    <div class="sec-label" style="width:100%;margin-bottom:0">Architecture Setup</div>
+
+    <div class="field-group">
+      <label>MUX SIZE</label>
+      <select id="mux-size">
+        <option value="2">2 : 1  (1 select)</option>
+        <option value="4" selected>4 : 1  (2 selects)</option>
+        <option value="8">8 : 1  (3 selects)</option>
+        <option value="16">16 : 1  (4 selects)</option>
+        <option value="32">32 : 1  (5 selects)</option>
+      </select>
+    </div>
+
+    <div class="field-group">
+      <label>GATE PRESET (Auto-Config)</label>
+      <select id="gate-preset">
+        <option value="none">— Custom / Manual —</option>
+        <optgroup label="2-Input Gates">
+          <option value="and2">AND (2-in)</option>
+          <option value="or2">OR (2-in)</option>
+          <option value="nand2">NAND (2-in)</option>
+          <option value="nor2">NOR (2-in)</option>
+          <option value="xor2">XOR (2-in)</option>
+          <option value="xnor2">XNOR (2-in)</option>
+        </optgroup>
+        <optgroup label="3-Input Gates">
+          <option value="and3">AND (3-in)</option>
+          <option value="or3">OR (3-in)</option>
+          <option value="nand3">NAND (3-in)</option>
+          <option value="nor3">NOR (3-in)</option>
+          <option value="xor3">XOR (3-in)</option>
+        </optgroup>
+        <optgroup label="Special">
+          <option value="not">NOT (Inverter)</option>
+          <option value="buf">BUFFER</option>
+        </optgroup>
+      </select>
+    </div>
+    
+    <div class="field-group">
+        <label>QUICK ACTIONS</label>
+        <button class="btn-action" onclick="invertDataLines()">Invert Logic (NOT)</button>
+    </div>
+
+    <div class="field-group" style="flex:1;align-items:flex-end;">
+      <div id="output-badge">
+        <div>
+          <div class="out-label">OUTPUT  Y</div>
+          <div id="output-val" class="lo">0</div>
+        </div>
+        <div style="font-family:var(--mono);font-size:.7rem;color:var(--text-dim);line-height:1.7;">
+          <div id="active-sel-display">SEL = 00</div>
+          <div id="active-d-display">D[0] active</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="inputs-card">
+    <div class="sec-label">Hardware Inputs</div>
+    <div class="input-grid" id="d-inputs"></div>
+    <div class="input-grid select-rows" id="s-inputs"></div>
+  </div>
+
+  <div class="card" id="math-card">
+    <div class="sec-label">Live Boolean Math</div>
+    <div id="math-output"></div>
+  </div>
+
+  <div class="card" id="canon-card">
+    <div class="sec-label">Canonical Forms</div>
+    <div class="canon-box">
+      <span class="canon-label">Sum of Products (Minterms)</span>
+      <span id="sop-output">Σ m()</span>
+    </div>
+    <div class="canon-box" style="margin-bottom: 0;">
+      <span class="canon-label">Product of Sums (Maxterms)</span>
+      <span id="pos-output">Π M()</span>
+    </div>
+  </div>
+
+  <div class="card" id="viz-card">
+    <div class="sec-label">Hardware Routing</div>
+    <div id="mux-svg-wrap">
+      <svg id="mux-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+  </div>
+
+  <div class="card" id="gate-card">
+    <div class="sec-label">Internal Gate Logic</div>
+    <div id="gate-svg-wrap">
+      <svg id="gate-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+  </div>
+
+  <div class="card" id="table-card">
+    <div class="sec-label">Truth Table</div>
+    <div id="table-wrap">
+      <table id="truth-table"><thead></thead><tbody></tbody></table>
+    </div>
+  </div>
+
+  <div id="footer">
+    Created by <strong>Rishi Bhuva</strong> &nbsp;|&nbsp; <a href="mailto:rish690712@gmail.com">rish690712@gmail.com</a>
+    &nbsp;&nbsp;•&nbsp;&nbsp;
+    Marwadi University (2nd Sem) &nbsp;•&nbsp; Digital Electronics
+  </div>
+
+</div>
+
+<script>
+/* ═══════════════════════════════════════════
+   CANVAS BACKGROUND
+═══════════════════════════════════════════ */
+(function(){
+  const canvas = document.getElementById('bg-canvas');
+  const ctx = canvas.getContext('2d');
+  let W, H, particles = [];
+  const mouse = { x: -9999, y: -9999 };
+  const REPEL_R = 150, REPEL_F = 0.6;
+
+  function resize(){
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+
+  function mkParticle(){
+    const speed = .35 + Math.random() * .8;
+    const len   = 14 + Math.random() * 30;
+    const isVert = Math.random() > 0.5; 
+    
+    return {
+      x: isVert ? Math.random() * W : -len,
+      y: isVert ? -len : Math.random() * H,
+      vx: isVert ? 0 : speed,
+      vy: isVert ? speed : 0,
+      len,
+      isVert,
+      alpha: .15 + Math.random() * .25,
+      gap: 6 + Math.random() * 10,
+      vxOff: 0, vyOff: 0
+    };
+  }
+
+  function init(){
+    particles = [];
+    const n = Math.floor((W * H) / 7500);
+    for(let i = 0; i < n; i++){
+      particles.push(mkParticle());
+    }
+  }
+
+  function tick(){
+    ctx.clearRect(0, 0, W, H);
+    for(let p of particles){
+      const dx = p.x - mouse.x, dy = p.y - mouse.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if(dist < REPEL_R){
+        const force = (REPEL_R - dist) / REPEL_R;
+        p.vxOff += (dx / dist) * force * REPEL_F;
+        p.vyOff += (dy / dist) * force * REPEL_F;
+        p.alpha = Math.min(1, p.alpha + force * 0.5); 
+      }
+      p.vxOff *= 0.88;
+      p.vyOff *= 0.88;
+
+      p.x += p.vx + p.vxOff;
+      p.y += p.vy + p.vyOff;
+
+      if (p.isVert) {
+        if (p.y > H + p.len || p.x > W || p.x < 0) { Object.assign(p, mkParticle()); }
+      } else {
+        if (p.x > W + p.len || p.y > H || p.y < 0) { Object.assign(p, mkParticle()); }
+      }
+
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      ctx.strokeStyle = 'rgba(249, 115, 22, 0.4)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([p.len * .45, p.gap]);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x + (p.isVert ? 0 : p.len), p.y + (p.isVert ? p.len : 0));
+      ctx.stroke();
+      ctx.restore();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', ()=>{ resize(); init(); });
+  window.addEventListener('mousemove', e=>{ mouse.x = e.clientX; mouse.y = e.clientY; });
+  resize(); init(); tick();
+})();
+
+/* ═══════════════════════════════════════════
+   GATE PRESETS
+═══════════════════════════════════════════ */
+const GATE_DEFS = {
+  and2:  { mux: 4, s: 2, data: [0,0,0,1] },
+  or2:   { mux: 4, s: 2, data: [0,1,1,1] },
+  nand2: { mux: 4, s: 2, data: [1,1,1,0] },
+  nor2:  { mux: 4, s: 2, data: [1,0,0,0] },
+  xor2:  { mux: 4, s: 2, data: [0,1,1,0] },
+  xnor2: { mux: 4, s: 2, data: [1,0,0,1] },
+  and3:  { mux: 8, s: 3, data: [0,0,0,0,0,0,0,1] },
+  or3:   { mux: 8, s: 3, data: [0,1,1,1,1,1,1,1] },
+  nand3: { mux: 8, s: 3, data: [1,1,1,1,1,1,1,0] },
+  nor3:  { mux: 8, s: 3, data: [1,0,0,0,0,0,0,0] },
+  xor3:  { mux: 8, s: 3, data: [0,1,1,0,1,0,0,1] },
+  not:   { mux: 2, s: 1, data: [1,0] },
+  buf:   { mux: 2, s: 1, data: [0,1] },
+};
+
+let state = {
+  muxSize: 4,
+  selBits: 2,
+  D: [0,0,0,1],
+  S: [0,0],
+};
+
+function log2(n){ return Math.round(Math.log2(n)); }
+
+function selIndex(){
+  let idx = 0;
+  for(let i = 0; i < state.selBits; i++){
+    idx += state.S[i] << i;
+  }
+  return idx;
+}
+
+function computeOutput(){ return state.D[selIndex()]; }
+
+function invertDataLines() {
+    for(let i=0; i<state.muxSize; i++) {
+        state.D[i] ^= 1;
+    }
+    document.getElementById('gate-preset').value = 'none';
+    refreshAll();
+}
+
+/* ═══════════════════════════════════════════
+   BUILD INPUTS
+═══════════════════════════════════════════ */
+function buildInputs(){
+  const dc = document.getElementById('d-inputs');
+  const sc = document.getElementById('s-inputs');
+  dc.innerHTML = '';
+  sc.innerHTML = '';
+
+  const dlabel = document.createElement('div');
+  dlabel.style.cssText = 'font-family:var(--mono);font-size:.65rem;color:var(--accent-bright);letter-spacing:.15em;margin-bottom:6px;font-weight:700;';
+  dlabel.textContent = 'DATA LINES  D[n]';
+  dc.appendChild(dlabel);
+
+  for(let i = 0; i < state.muxSize; i++){
+    const row = document.createElement('div');
+    row.className = 'input-row';
+    const lbl = document.createElement('span');
+    lbl.className = 'input-label';
+    lbl.textContent = `D${i}`;
+    const btn = document.createElement('button');
+    btn.className = 'bit-btn';
+    btn.dataset.val = state.D[i];
+    btn.dataset.type = 'd';
+    btn.dataset.idx = i;
+    btn.textContent = state.D[i];
+    btn.addEventListener('click', ()=>{ toggleBit('d', i); document.getElementById('gate-preset').value = 'none'; });
+    row.appendChild(lbl);
+    row.appendChild(btn);
+    dc.appendChild(row);
+  }
+
+  const slabel = document.createElement('div');
+  slabel.style.cssText = 'font-family:var(--mono);font-size:.65rem;color:var(--accent-bright);letter-spacing:.15em;margin-bottom:6px;font-weight:700;';
+  slabel.textContent = 'SELECT LINES  S[n]';
+  sc.appendChild(slabel);
+
+  for(let i = state.selBits - 1; i >= 0; i--){
+    const row = document.createElement('div');
+    row.className = 'input-row';
+    const lbl = document.createElement('span');
+    lbl.className = 'input-label';
+    lbl.textContent = `S${i}`;
+    const btn = document.createElement('button');
+    btn.className = 'bit-btn';
+    btn.dataset.val = state.S[i];
+    btn.dataset.type = 's';
+    btn.dataset.idx = i;
+    btn.textContent = state.S[i];
+    btn.addEventListener('click', ()=>{ toggleBit('s', i); });
+    row.appendChild(lbl);
+    row.appendChild(btn);
+    sc.appendChild(row);
+  }
+}
+
+function toggleBit(type, idx){
+  if(type === 'd') state.D[idx] ^= 1;
+  else state.S[idx] ^= 1;
+  refreshAll();
+}
+
+function refreshButtons(){
+  document.querySelectorAll('.bit-btn[data-type="d"]').forEach(b=>{
+    const i = +b.dataset.idx;
+    b.dataset.val = state.D[i]; b.textContent = state.D[i];
+  });
+  document.querySelectorAll('.bit-btn[data-type="s"]').forEach(b=>{
+    const i = +b.dataset.idx;
+    b.dataset.val = state.S[i]; b.textContent = state.S[i];
+  });
+}
+
+/* ═══════════════════════════════════════════
+   SVG MUX VISUALIZATION
+   FIXED: Absolutely no CSS shrinking. Exact sizing with Y-wire added.
+═══════════════════════════════════════════ */
+function buildSVG(){
+  const svg = document.getElementById('mux-svg');
+  const n = state.muxSize;
+  const selIdx = selIndex();
+  const out = computeOutput();
+
+  const W = 420;
+  
+  // Mathematical Minimum Heights to prevent collision of data lines
+  const pinSpacing = 22; 
+  const muxTop = 40;
+  const muxBot = Math.max(240, muxTop + (n * pinSpacing)); 
+  const H = muxBot + 80; // Buffer space at bottom for select lines
+  
+  // Set EXACT Attributes to completely disable browser auto-squishing
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  
+  const tx1 = 160, tx2 = 280;
+  const rightTop = muxTop + 40, rightBot = muxBot - 40; 
+  const muxMidY = (muxTop + muxBot) / 2;
+
+  const ACTIVE_CLR = '#f97316'; 
+  const DIM_CLR = '#94a3b8';    
+  const OUT_CLR = '#10b981';    
+
+  let s = '';
+
+  // Trapezoid path
+  s += `<polygon points="${tx1},${muxTop} ${tx2},${rightTop} ${tx2},${rightBot} ${tx1},${muxBot}"
+    fill="transparent" stroke="${ACTIVE_CLR}" stroke-width="1.5"/>`;
+
+  // MUX Labeling
+  s += `<text x="${(tx1+tx2)/2}" y="${muxMidY - 6}" text-anchor="middle" dominant-baseline="middle"
+    font-family="Share Tech Mono,monospace" font-size="14" fill="${ACTIVE_CLR}" font-weight="700" letter-spacing="2">MUX</text>`;
+  s += `<text x="${(tx1+tx2)/2}" y="${muxMidY+12}" text-anchor="middle" dominant-baseline="middle"
+    font-family="Share Tech Mono,monospace" font-size="10" fill="${ACTIVE_CLR}">${n}:1</text>`;
+
+  // DATA Lines
+  for(let i = 0; i < n; i++){
+    const spacing = (muxBot - muxTop) / (n > 1 ? n - 1 : 1);
+    const dy = n === 1 ? muxMidY : muxTop + (i * spacing);
+    const isActive = (i === selIdx);
+    const clr = isActive ? ACTIVE_CLR : DIM_CLR;
+
+    s += `<text x="35" y="${dy+3}" text-anchor="end" font-family="Share Tech Mono,monospace" font-size="10" font-weight="700" fill="${clr}">D${i}</text>`;
+    const dv = state.D[i];
+    s += `<circle cx="50" cy="${dy}" r="8" fill="transparent" stroke="${clr}" stroke-width="1.5"/>`;
+    s += `<text x="50" y="${dy+3}" text-anchor="middle" dominant-baseline="middle"
+      font-family="Share Tech Mono,monospace" font-size="10" font-weight="700" fill="${clr}">${dv}</text>`;
+    s += `<line x1="58" y1="${dy}" x2="${tx1}" y2="${dy}" stroke="${clr}" stroke-width="1.5"/>`;
+  }
+
+  // OUTPUT Y (FIXED: Connected with a wire to the MUX block)
+  s += `<line x1="${tx2}" y1="${muxMidY}" x2="${W-60}" y2="${muxMidY}" stroke="${OUT_CLR}" stroke-width="2"/>`;
+  s += `<text x="${W-50}" y="${muxMidY+4}" text-anchor="start" font-family="Share Tech Mono,monospace" font-size="14" font-weight="700" fill="${OUT_CLR}">Y=${out}</text>`;
+
+  // SELECT Lines (Attached directly to the mathematical slope of the trapezoid)
+  const sxStart  = tx1 + 20;
+  const sxStep   = (tx2 - tx1 - 40) / (state.selBits > 1 ? state.selBits-1 : 1);
+  const bottomSlope = (rightBot - muxBot) / (tx2 - tx1); 
+
+  for(let i = 0; i < state.selBits; i++){
+    const sx = sxStart + i * sxStep;
+    const yIntersect = muxBot + ((sx - tx1) * bottomSlope);
+    
+    s += `<line x1="${sx}" y1="${yIntersect}" x2="${sx}" y2="${muxBot + 30}" stroke="${DIM_CLR}" stroke-width="1.5"/>`;
+    s += `<text x="${sx}" y="${muxBot + 42}" text-anchor="middle" font-family="Share Tech Mono,monospace" font-size="10" font-weight="700" fill="${DIM_CLR}">S${state.selBits - 1 - i}</text>`;
+  }
+
+  svg.innerHTML = s;
+}
+
+/* ═══════════════════════════════════════════
+   INTERNAL GATE VISUALIZATION
+   FIXED: Absolute pixel-sizing to prevent 32x1 from squishing
+═══════════════════════════════════════════ */
+function buildGateSVG() {
+  const svg = document.getElementById('gate-svg');
+  const n = state.muxSize;
+  const sb = state.selBits;
+  const selIdx = selIndex();
+  
+  const vSpacing = 55; 
+  const hSpacing = 30; 
+  const startX = 40;
+  const sBusX = startX + 30;
+  const andX = sBusX + (sb * hSpacing * 2) + 20;
+  const orX = andX + 120;
+  
+  const H = Math.max(250, n * vSpacing + 80);
+  const W = orX + 80;
+  
+  // Absolute explicit sizing
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+
+  let s = '';
+  
+  s += `<defs>
+    <path id="and-gate" d="M0,0 L15,0 A15,15 0 0,1 15,30 L0,30 Z" fill="#ffffff" stroke="currentColor" stroke-width="2"/>
+    <path id="or-gate" d="M0,0 Q10,15 0,30 C15,30 25,25 30,15 C25,5 15,0 0,0 Z" fill="#ffffff" stroke="currentColor" stroke-width="2"/>
+    <path id="not-gate" d="M0,0 L12,6 L0,12 Z" fill="#ffffff" stroke="currentColor" stroke-width="1.5"/>
+    <circle id="not-bubble" cx="15" cy="6" r="3" fill="#ffffff" stroke="currentColor" stroke-width="1.5"/>
+  </defs>`;
+
+  for (let b = 0; b < sb; b++) {
+    const sv = state.S[sb - 1 - b]; 
+    const xBase = sBusX + (b * hSpacing * 2);
+    const xInv = xBase + 20;
+    
+    const clrTrue = sv ? '#ea580c' : '#cbd5e1';
+    const clrFalse = !sv ? '#ea580c' : '#cbd5e1';
+    
+    s += `<text x="${xBase}" y="20" text-anchor="middle" font-family="monospace" font-size="10" font-weight="bold" fill="${clrTrue}">S${sb-1-b}</text>`;
+    s += `<line x1="${xBase}" y1="25" x2="${xBase}" y2="${H-20}" stroke="${clrTrue}" stroke-width="${sv?2:1}"/>`;
+    
+    s += `<line x1="${xBase}" y1="35" x2="${xInv}" y2="35" stroke="${clrTrue}" stroke-width="1"/>`;
+    s += `<use href="#not-gate" x="${xInv}" y="29" color="${clrTrue}"/>`;
+    s += `<use href="#not-bubble" x="${xInv}" y="29" color="${clrTrue}"/>`;
+    
+    s += `<text x="${xInv+4}" y="20" text-anchor="middle" font-family="monospace" font-size="10" font-weight="bold" fill="${clrFalse}">S'</text>`;
+    s += `<line x1="${xInv+18}" y1="35" x2="${xInv+18}" y2="${H-20}" stroke="${clrFalse}" stroke-width="${!sv?2:1}"/>`;
+  }
+
+  let orInputsY = [];
+  const activeOut = computeOutput();
+
+  for (let i = 0; i < n; i++) {
+    const cy = 60 + i * vSpacing;
+    const isActiveAnd = (i === selIdx);
+    const clrPath = isActiveAnd ? '#ea580c' : '#cbd5e1';
+    const fwPath = isActiveAnd ? 2.5 : 1.5;
+    
+    s += `<text x="${startX-10}" y="${cy+5}" text-anchor="end" font-family="monospace" font-size="10" font-weight="bold" fill="${clrPath}">D${i}=${state.D[i]}</text>`;
+    s += `<line x1="${startX}" y1="${cy+5}" x2="${andX}" y2="${cy+5}" stroke="${clrPath}" stroke-width="${fwPath}"/>`;
+
+    for (let b = 0; b < sb; b++) {
+      const bitVal = (i >> (sb - 1 - b)) & 1;
+      const xBase = sBusX + (b * hSpacing * 2);
+      const xConnect = bitVal ? xBase : xBase + 38; 
+      const sv = state.S[sb - 1 - b];
+      const isLineActive = bitVal ? sv : !sv;
+      const clrLine = isLineActive ? '#ea580c' : '#cbd5e1';
+
+      let yOffset = cy + 15; 
+      if (sb > 1) {
+         const spreadRange = 20; 
+         const step = spreadRange / (sb - 1);
+         yOffset = cy + 5 + (b * step);
+      }
+
+      s += `<circle cx="${xConnect}" cy="${yOffset}" r="3" fill="${clrLine}"/>`;
+      s += `<line x1="${xConnect}" y1="${yOffset}" x2="${andX}" y2="${yOffset}" stroke="${clrLine}" stroke-width="${isLineActive?2:1}"/>`;
+    }
+
+    s += `<use href="#and-gate" x="${andX}" y="${cy}" color="${clrPath}"/>`;
+    
+    const andOutVal = isActiveAnd && state.D[i];
+    const clrOut = andOutVal ? '#ea580c' : '#cbd5e1';
+    const orCollectX = orX - 20;
+    
+    s += `<line x1="${andX+15}" y1="${cy+15}" x2="${orCollectX}" y2="${cy+15}" stroke="${clrOut}" stroke-width="${andOutVal?2.5:1.5}"/>`;
+    orInputsY.push(cy + 15);
+  }
+
+  const orCy = (orInputsY[0] + orInputsY[orInputsY.length - 1]) / 2;
+  const clrFinal = activeOut ? '#10b981' : '#cbd5e1';
+  
+  if (orInputsY.length > 1) {
+    s += `<line x1="${orX-20}" y1="${orInputsY[0]}" x2="${orX-20}" y2="${orInputsY[orInputsY.length-1]}" stroke="${clrFinal}" stroke-width="${activeOut?2.5:1.5}"/>`;
+  }
+  
+  s += `<line x1="${orX-20}" y1="${orCy}" x2="${orX}" y2="${orCy}" stroke="${clrFinal}" stroke-width="${activeOut?2.5:1.5}"/>`;
+  
+  s += `<use href="#or-gate" x="${orX}" y="${orCy-15}" color="${clrFinal}"/>`;
+  
+  s += `<line x1="${orX+30}" y1="${orCy}" x2="${orX+60}" y2="${orCy}" stroke="${clrFinal}" stroke-width="${activeOut?3:1.5}"/>`;
+  s += `<text x="${orX+65}" y="${orCy+4}" text-anchor="start" font-family="monospace" font-size="12" font-weight="bold" fill="${clrFinal}">Y=${activeOut}</text>`;
+
+  svg.innerHTML = s;
+}
+
+/* ═══════════════════════════════════════════
+   LIVE MATH & CANONICAL FORMS
+═══════════════════════════════════════════ */
+function buildMath(){
+  const container = document.getElementById('math-output');
+  const n = state.muxSize;
+  const selIdx = selIndex();
+  const out = computeOutput();
+
+  let html = '';
+
+  if(n <= 8){
+    html += `<span class="eq-line"><span style="color:var(--accent); font-weight:700;">General Equation:</span></span>`;
+    html += `<span class="eq-line" style="color:var(--text-dim);font-size:.72rem;">Y = `;
+    for(let i = 0; i < n; i++){
+      if(i > 0) html += ` <span class="op">+</span> `;
+      html += `(`;
+      for(let b = state.selBits - 1; b >= 0; b--){
+        const bitVal = (i >> b) & 1;
+        html += `S${b}${bitVal ? '' : "'"}`;
+        if(b > 0) html += `·`;
+      }
+      html += `·D${i})`;
+    }
+    html += `</span>`;
+    html += `<span class="eq-line" style="height:10px;display:block;">&nbsp;</span>`;
+    html += `<span class="eq-line"><span style="color:var(--accent); font-weight:700;">Evaluated (Active highlighted):</span></span>`;
+    html += `<span class="eq-line" style="color:var(--text-dim);font-size:.72rem;">Y = `;
+    for(let i = 0; i < n; i++){
+      if(i > 0) html += ` <span class="op">+</span> `;
+      let mtermStr = '(';
+      for(let b = state.selBits - 1; b >= 0; b--){
+        const bitVal = (i >> b) & 1;
+        const sv = state.S[b];
+        const contrib = bitVal ? sv : (1 - sv);
+        const clr = contrib ? 'var(--accent-bright)' : 'var(--text-dim)';
+        const fw = contrib ? 'bold' : 'normal';
+        mtermStr += `<span style="color:${clr}; font-weight:${fw}">${bitVal ? sv : (1-sv)}</span>`;
+        if(b > 0) mtermStr += `·`;
+      }
+      const dColor = state.D[i] ? 'var(--accent-bright)' : 'var(--text-dim)';
+      const dFw = state.D[i] ? 'bold' : 'normal';
+      mtermStr += `·<span style="color:${dColor}; font-weight:${dFw}">${state.D[i]}</span>)`;
+      
+      const rowClr = (i === selIdx) ? 'var(--accent-bright)' : 'var(--text-dim)';
+      html += `<span style="color:${rowClr}">${mtermStr}</span>`;
+    }
+    html += `</span>`;
+    html += `<span class="eq-line result-line" style="color:var(--text-dim);">Y = <span class="Y">${out}</span> &nbsp;→&nbsp; Output is <span style="color:${out?'var(--green)':'var(--red)'}; font-weight:700;">${out ? 'HIGH ⬆' : 'LOW ⬇'}</span></span>`;
+  } else {
+    const selBin = [...state.S].reverse().join('');
+    html += `<span class="eq-line"><span style="color:var(--accent); font-weight:700;">Active path (S=${selBin}):</span></span>`;
+    html += `<span class="eq-line">Selected input: <span class="hi">D${selIdx}</span> = <span class="${state.D[selIdx]?'hi':'lo'}">${state.D[selIdx]}</span></span>`;
+    html += `<span class="eq-line">&nbsp;</span>`;
+    html += `<span class="eq-line result-line" style="color:var(--text-dim);">Y = D[${selIdx}] = <span class="Y">${out}</span> &nbsp;→&nbsp; <span style="color:${out?'var(--green)':'var(--red)'}; font-weight:700;">${out ? 'HIGH ⬆' : 'LOW ⬇'}</span></span>`;
+  }
+
+  container.innerHTML = html;
+
+  let minterms = [];
+  let maxterms = [];
+  for(let i=0; i<state.muxSize; i++){
+    if(state.D[i] === 1) minterms.push(i);
+    else maxterms.push(i);
+  }
+  document.getElementById('sop-output').textContent = minterms.length ? `Σ m(${minterms.join(', ')})` : `Σ m(∅)`;
+  document.getElementById('pos-output').textContent = maxterms.length ? `Π M(${maxterms.join(', ')})` : `Π M(∅)`;
+}
+
+/* ═══════════════════════════════════════════
+   TRUTH TABLE
+═══════════════════════════════════════════ */
+function buildTable(){
+  const table = document.getElementById('truth-table');
+  const thead = table.querySelector('thead');
+  const tbody = table.querySelector('tbody');
+  const n = state.muxSize;
+  const rows = Math.pow(2, state.selBits);
+  const selIdx = selIndex();
+
+  let thHtml = '<tr>';
+  for(let b = state.selBits-1; b >= 0; b--) thHtml += `<th>S${b}</th>`;
+  for(let i = n-1; i >= 0; i--) thHtml += `<th>D${i}</th>`;
+  thHtml += '<th>Y</th></tr>';
+  thead.innerHTML = thHtml;
+
+  let tbHtml = '';
+  for(let r = 0; r < rows; r++){
+    const isActive = (r === selIdx);
+    tbHtml += `<tr class="${isActive ? 'active-row' : ''}" data-row="${r}">`;
+    for(let b = state.selBits-1; b >= 0; b--){
+      tbHtml += `<td>${(r >> b) & 1}</td>`;
+    }
+    for(let i = n-1; i >= 0; i--){
+      tbHtml += `<td>${state.D[i]}</td>`;
+    }
+    tbHtml += `<td>${state.D[r]}</td>`;
+    tbHtml += '</tr>';
+  }
+  tbody.innerHTML = tbHtml;
+}
+
+/* ═══════════════════════════════════════════
+   STATUS BAR
+═══════════════════════════════════════════ */
+function updateStatus(){
+  const out = computeOutput();
+  const selIdx = selIndex();
+  const valEl = document.getElementById('output-val');
+  valEl.textContent = out;
+  valEl.className = out ? 'hi' : 'lo';
+  const selBin = [...state.S].reverse().join('');
+  document.getElementById('active-sel-display').textContent = `SEL = ${selBin}`;
+  document.getElementById('active-d-display').textContent = `D[${selIdx}] active`;
+}
+
+/* ═══════════════════════════════════════════
+   FULL REFRESH
+═══════════════════════════════════════════ */
+function refreshAll(){
+  refreshButtons();
+  updateStatus();
+  buildSVG();
+  buildGateSVG();
+  buildMath();
+  buildTable();
+}
+
+/* ═══════════════════════════════════════════
+   APPLY MUX SIZE
+═══════════════════════════════════════════ */
+function applyMuxSize(n){
+  state.muxSize = n;
+  state.selBits = log2(n);
+  while(state.D.length < n) state.D.push(0);
+  state.D = state.D.slice(0, n);
+  while(state.S.length < state.selBits) state.S.push(0);
+  state.S = state.S.slice(0, state.selBits);
+  buildInputs();
+  refreshAll();
+}
+
+/* ═══════════════════════════════════════════
+   EVENTS
+═══════════════════════════════════════════ */
+document.getElementById('mux-size').addEventListener('change', function(){
+  document.getElementById('gate-preset').value = 'none';
+  applyMuxSize(+this.value);
+});
+
+document.getElementById('gate-preset').addEventListener('change', function(){
+  const g = GATE_DEFS[this.value];
+  if(!g) return;
+  state.muxSize = g.mux;
+  state.selBits = g.s;
+  state.D = [...g.data];
+  state.S = new Array(g.s).fill(0);
+  document.getElementById('mux-size').value = g.mux;
+  buildInputs();
+  refreshAll();
+});
+
+/* INIT */
+applyMuxSize(4);
+</script>
+</body>
+</html>
